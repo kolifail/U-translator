@@ -128,6 +128,23 @@ class UTranslateViewModel(
 
     init {
         refreshSystemStatus()
+        viewModelScope.launch {
+            combine(
+                container.screenCaptureManager.hasActiveConsent,
+                container.ttsManager.urduVoiceAvailable,
+                container.ttsManager.voiceStatusMessage
+            ) { consent, ttsReady, ttsMsg ->
+                PermissionStatusSummary(
+                    canDrawOverlays = container.permissionManager.canDrawOverlays(),
+                    hasNotificationPermission = container.permissionManager.hasNotificationPermission(),
+                    hasMediaProjectionConsent = consent,
+                    isUrduTtsAvailable = ttsReady,
+                    urduTtsStatusMessage = ttsMsg
+                )
+            }.collect { summary ->
+                _permissionStatus.value = summary
+            }
+        }
     }
 
     fun refreshSystemStatus() {
@@ -150,6 +167,16 @@ class UTranslateViewModel(
         } else {
             FloatingTranslatorService.start(ctx)
         }
+        return true
+    }
+
+    fun startFloatingWithAction(action: String): Boolean {
+        val ctx = getApplication<Application>()
+        if (!container.permissionManager.canDrawOverlays()) {
+            refreshSystemStatus()
+            return false
+        }
+        FloatingTranslatorService.start(ctx, action)
         return true
     }
 

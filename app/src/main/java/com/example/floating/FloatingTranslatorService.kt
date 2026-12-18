@@ -29,11 +29,13 @@ import com.example.UTranslateApplication
 import com.example.core.UTranslateContainer
 import com.example.data.local.UserPreferences
 import com.example.domain.model.FloatingMenuAction
+import com.example.domain.model.RectBounds
 import com.example.domain.model.TranslationMode
 import com.example.domain.model.TranslationSessionResult
 import com.example.overlay.AreaSelectorOverlayContent
 import com.example.overlay.FloatingBubbleContent
 import com.example.overlay.FloatingMenuDeckContent
+import com.example.overlay.TranslationNavigatorBarContent
 import com.example.overlay.TranslationOverlayContent
 import com.example.screen_capture.CaptureOutcome
 import com.example.screen_capture.ScreenCaptureConsentActivity
@@ -66,6 +68,9 @@ class FloatingTranslatorService : Service() {
 
     private var overlayView: ComposeView? = null
     private var overlayOwner: ServiceComposeWindowOwner? = null
+
+    private var overlayNavView: ComposeView? = null
+    private var overlayNavOwner: ServiceComposeWindowOwner? = null
 
     private var areaView: ComposeView? = null
     private var areaOwner: ServiceComposeWindowOwner? = null
@@ -107,6 +112,10 @@ class FloatingTranslatorService : Service() {
             ACTION_PAUSE -> handleMenuAction(FloatingMenuAction.PAUSE_SCANNING)
             ACTION_RESUME -> handleMenuAction(FloatingMenuAction.RESUME_SCANNING)
             ACTION_STOP -> handleMenuAction(FloatingMenuAction.CLOSE_FLOATING_MODE)
+            ACTION_TRIGGER_FULL_SCREEN -> handleMenuAction(FloatingMenuAction.FULL_SCREEN_TRANSLATE)
+            ACTION_TRIGGER_QUICK -> handleMenuAction(FloatingMenuAction.QUICK_TRANSLATE)
+            ACTION_TRIGGER_SELECT_AREA -> handleMenuAction(FloatingMenuAction.SELECT_AREA)
+            ACTION_TRIGGER_AUTO -> toggleAutoTranslate(true)
             ACTION_MEDIA_PROJECTION_RESULT -> {
                 val code = intent.getIntExtra(EXTRA_RESULT_CODE, -1)
                 val data: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -121,11 +130,15 @@ class FloatingTranslatorService : Service() {
                     container.floatingState.update {
                         it.copy(statusBanner = "Screen capture ready.", errorMessage = null)
                     }
-                    when (pending) {
-                        FloatingMenuAction.FULL_SCREEN_TRANSLATE.name -> performScreenTranslation(TranslationMode.FULL_SCREEN)
-                        FloatingMenuAction.QUICK_TRANSLATE.name -> performScreenTranslation(TranslationMode.QUICK)
-                        FloatingMenuAction.SELECT_AREA.name -> openAreaSelector()
-                        FloatingMenuAction.AUTO_TRANSLATE.name -> toggleAutoTranslate(true)
+                    serviceScope.launch {
+                        // Allow Android system MediaProjection consent dialog to finish dismissing
+                        delay(450L)
+                        when (pending) {
+                            FloatingMenuAction.FULL_SCREEN_TRANSLATE.name -> performScreenTranslation(TranslationMode.FULL_SCREEN)
+                            FloatingMenuAction.QUICK_TRANSLATE.name -> performScreenTranslation(TranslationMode.QUICK)
+                            FloatingMenuAction.SELECT_AREA.name -> openAreaSelector()
+                            FloatingMenuAction.AUTO_TRANSLATE.name -> toggleAutoTranslate(true)
+                        }
                     }
                 } else {
                     container.floatingState.update {
@@ -295,29 +308,55 @@ class FloatingTranslatorService : Service() {
 
     private fun attachTranslationOverlayWindow() {
         if (overlayView != null) return
-        val params = WindowManager.LayoutParams(
+        // FLAG_NOT_TOUCHABLE preserves full touch/scroll usability on underlying apps (WEBTOON, Chrome, etc.)
+        val cardParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
             overlayWindowType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
         }
 
-        val owner = ServiceComposeWindowOwner().apply { onCreate() }
-        val view = ComposeView(this).apply {
-            owner.attachToView(this)
+        val cardOwner = ServiceComposeWindowOwner().apply { onCreate() }
+        val cardView = ComposeView(this).apply {
+            cardOwner.attachToView(this)
             setContent {
                 val prefs by container.preferencesRepository.preferencesFlow.collectAsState(initial = UserPreferences())
                 val uiState by container.floatingState.uiState.collectAsState()
                 UTranslateTheme {
                     TranslationOverlayContent(
                         prefs = prefs,
+                        uiState = uiState
+                    )
+                }
+            }
+        }
+        overlayOwner = cardOwner
+        overlayView = cardView
+        runCatching { windowManager.addView(cardView, cardParams) }
+
+        // Separate compact interactive navigator pill at the bottom
+        val navParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = 24
+        }
+
+        val navOwner = ServiceComposeWindowOwner().apply { onCreate() }
+        val navView = ComposeView(this).apply {
+            navOwner.attachToView(this)
+            setContent {
+                val uiState by container.floatingState.uiState.collectAsState()
+                UTranslateTheme {
+                    TranslationNavigatorBarContent(
                         uiState = uiState,
-                        onSelectBlock = { idx ->
-                            container.floatingState.update { it.copy(selectedBlockIndex = idx) }
-                        },
                         onPrevious = { handleMenuAction(FloatingMenuAction.PREVIOUS_DETECTED_TEXT) },
                         onNext = { handleMenuAction(FloatingMenuAction.NEXT_DETECTED_TEXT) },
                         onCopyActive = { handleMenuAction(FloatingMenuAction.COPY_TRANSLATION) },
@@ -335,9 +374,9 @@ class FloatingTranslatorService : Service() {
                 }
             }
         }
-        overlayOwner = owner
-        overlayView = view
-        runCatching { windowManager.addView(view, params) }
+        overlayNavOwner = navOwner
+        overlayNavView = navView
+        runCatching { windowManager.addView(navView, navParams) }
     }
 
     private fun removeTranslationOverlayWindow() {
@@ -345,6 +384,11 @@ class FloatingTranslatorService : Service() {
         overlayOwner?.onDestroy()
         overlayView = null
         overlayOwner = null
+
+        overlayNavView?.let { runCatching { windowManager.removeView(it) } }
+        overlayNavOwner?.onDestroy()
+        overlayNavView = null
+        overlayNavOwner = null
     }
 
     private fun attachAreaSelectorWindow() {
@@ -446,6 +490,9 @@ class FloatingTranslatorService : Service() {
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     cm.setPrimaryClip(ClipData.newPlainText("U-Translate Urdu", text))
                     container.floatingState.update { it.copy(statusBanner = "Copied Urdu translation to clipboard") }
+                    if (!state.isMenuExpanded) {
+                        Toast.makeText(this, "Copied Urdu translation", Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             FloatingMenuAction.TEXT_TO_SPEECH -> {
@@ -461,8 +508,12 @@ class FloatingTranslatorService : Service() {
                         container.ttsManager.speak(text)
                     }
                     if (!container.ttsManager.urduVoiceAvailable.value) {
+                        val msg = container.ttsManager.voiceStatusMessage.value
                         container.floatingState.update {
-                            it.copy(errorMessage = container.ttsManager.voiceStatusMessage.value)
+                            it.copy(errorMessage = msg)
+                        }
+                        if (!state.isMenuExpanded) {
+                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                         }
                     } else {
                         container.floatingState.update { it.copy(statusBanner = "Speaking Urdu translation...") }
@@ -613,7 +664,7 @@ class FloatingTranslatorService : Service() {
                     lastAutoSignature = outcome.frameSignature
 
                     val prefs = container.preferencesRepository.preferencesFlow.first()
-                    val session: TranslationSessionResult = try {
+                    val rawSession: TranslationSessionResult = try {
                         container.translationCoordinator.translateBitmap(
                             bitmap = outcome.bitmap,
                             mode = mode,
@@ -622,6 +673,30 @@ class FloatingTranslatorService : Service() {
                         )
                     } finally {
                         outcome.bitmap.recycle()
+                    }
+
+                    val session = if (outcome.cropOffsetX != 0 || outcome.cropOffsetY != 0) {
+                        val dx = outcome.cropOffsetX.toFloat()
+                        val dy = outcome.cropOffsetY.toFloat()
+                        rawSession.copy(
+                            imageWidth = outcome.fullWidth,
+                            imageHeight = outcome.fullHeight,
+                            blocks = rawSession.blocks.map { block ->
+                                val b = block.sourceBlock.bounds
+                                block.copy(
+                                    sourceBlock = block.sourceBlock.copy(
+                                        bounds = RectBounds(
+                                            left = b.left + dx,
+                                            top = b.top + dy,
+                                            right = b.right + dx,
+                                            bottom = b.bottom + dy
+                                        )
+                                    )
+                                )
+                            }
+                        )
+                    } else {
+                        rawSession
                     }
 
                     container.floatingState.update {
@@ -646,6 +721,7 @@ class FloatingTranslatorService : Service() {
         bubbleView?.visibility = visibility
         menuView?.visibility = visibility
         overlayView?.visibility = visibility
+        overlayNavView?.visibility = visibility
     }
 
     private fun requestMediaProjectionConsent(pendingAction: String) {
@@ -773,13 +849,19 @@ class FloatingTranslatorService : Service() {
         const val ACTION_PAUSE = "com.example.action.PAUSE"
         const val ACTION_RESUME = "com.example.action.RESUME"
         const val ACTION_STOP = "com.example.action.STOP"
+        const val ACTION_TRIGGER_FULL_SCREEN = "com.example.action.TRIGGER_FULL_SCREEN"
+        const val ACTION_TRIGGER_QUICK = "com.example.action.TRIGGER_QUICK"
+        const val ACTION_TRIGGER_SELECT_AREA = "com.example.action.TRIGGER_SELECT_AREA"
+        const val ACTION_TRIGGER_AUTO = "com.example.action.TRIGGER_AUTO"
         const val ACTION_MEDIA_PROJECTION_RESULT = "com.example.action.MEDIA_PROJECTION_RESULT"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_PENDING_ACTION = "extra_pending_action"
 
-        fun start(context: Context) {
-            val intent = Intent(context, FloatingTranslatorService::class.java)
+        fun start(context: Context, action: String? = null) {
+            val intent = Intent(context, FloatingTranslatorService::class.java).apply {
+                if (action != null) this.action = action
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

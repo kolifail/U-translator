@@ -28,7 +28,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface CaptureOutcome {
-    data class Success(val bitmap: Bitmap, val frameSignature: Long) : CaptureOutcome
+    data class Success(
+        val bitmap: Bitmap,
+        val frameSignature: Long,
+        val fullWidth: Int = bitmap.width,
+        val fullHeight: Int = bitmap.height,
+        val cropOffsetX: Int = 0,
+        val cropOffsetY: Int = 0
+    ) : CaptureOutcome
     data class ProtectedScreen(val message: String) : CaptureOutcome
     data class ConsentRequired(val reason: String) : CaptureOutcome
     data class Error(val message: String) : CaptureOutcome
@@ -108,12 +115,12 @@ class ScreenCaptureManager(private val context: Context) {
         }
     }
 
-    private fun ensureVirtualDisplay(): Boolean {
-        val projection = mediaProjection ?: return false
+    private fun ensureVirtualDisplay(): Pair<Boolean, Boolean> {
+        val projection = mediaProjection ?: return false to false
         val (targetW, targetH, targetDensity) = readDisplayMetrics()
 
         if (virtualDisplay != null && targetW == currentWidth && targetH == currentHeight) {
-            return true
+            return true to false
         }
 
         virtualDisplay?.release()
@@ -135,7 +142,7 @@ class ScreenCaptureManager(private val context: Context) {
             null,
             mainHandler
         )
-        return true
+        return true to true
     }
 
     suspend fun captureScreen(cropNormalized: CropRect? = null): CaptureOutcome = captureMutex.withLock {
@@ -144,8 +151,12 @@ class ScreenCaptureManager(private val context: Context) {
 
         return@withLock withContext(Dispatchers.Default) {
             try {
-                if (!ensureVirtualDisplay()) {
+                val (ready, recreated) = ensureVirtualDisplay()
+                if (!ready) {
                     return@withContext CaptureOutcome.ConsentRequired("Unable to prepare virtual display.")
+                }
+                if (recreated) {
+                    delay(140L)
                 }
 
                 // Allow VirtualDisplay surface to deliver a fresh frame
@@ -172,6 +183,10 @@ class ScreenCaptureManager(private val context: Context) {
                     )
                 }
 
+                val fullW = bitmap.width
+                val fullH = bitmap.height
+                var cropLeft = 0
+                var cropTop = 0
                 val finalBitmap = if (cropNormalized != null) {
                     val left = (cropNormalized.left * bitmap.width).toInt().coerceIn(0, bitmap.width - 2)
                     val top = (cropNormalized.top * bitmap.height).toInt().coerceIn(0, bitmap.height - 2)
@@ -179,6 +194,8 @@ class ScreenCaptureManager(private val context: Context) {
                         .coerceIn(2, bitmap.width - left)
                     val height = ((cropNormalized.bottom - cropNormalized.top) * bitmap.height).toInt()
                         .coerceIn(2, bitmap.height - top)
+                    cropLeft = left
+                    cropTop = top
                     val cropped = Bitmap.createBitmap(bitmap, left, top, width, height)
                     if (cropped !== bitmap) bitmap.recycle()
                     cropped
@@ -187,7 +204,14 @@ class ScreenCaptureManager(private val context: Context) {
                 }
 
                 val signature = computeFrameSignature(finalBitmap)
-                CaptureOutcome.Success(finalBitmap, signature)
+                CaptureOutcome.Success(
+                    bitmap = finalBitmap,
+                    frameSignature = signature,
+                    fullWidth = fullW,
+                    fullHeight = fullH,
+                    cropOffsetX = cropLeft,
+                    cropOffsetY = cropTop
+                )
             } catch (e: SecurityException) {
                 Log.e(TAG, "MediaProjection security exception", e)
                 releaseProjectionResources()
@@ -201,7 +225,7 @@ class ScreenCaptureManager(private val context: Context) {
 
     private fun imageToBitmap(image: Image): Bitmap {
         val plane = image.planes[0]
-        val buffer = plane.buffer
+        val buffer = plane.buffer.apply { rewind() }
         val pixelStride = plane.pixelStride
         val rowStride = plane.rowStride
         val rowPadding = rowStride - pixelStride * image.width

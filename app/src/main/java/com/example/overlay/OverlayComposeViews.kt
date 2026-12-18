@@ -1,10 +1,5 @@
 package com.example.overlay
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -50,7 +45,6 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
@@ -636,14 +630,7 @@ private fun DragCornerHandle(
 @Composable
 fun TranslationOverlayContent(
     prefs: UserPreferences,
-    uiState: FloatingUiState,
-    onSelectBlock: (Int) -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    onCopyActive: () -> Unit,
-    onSpeakActive: () -> Unit,
-    onToggleOriginal: () -> Unit,
-    onHideOverlays: () -> Unit
+    uiState: FloatingUiState
 ) {
     val result = uiState.currentResult ?: return
     val blocks = result.blocks
@@ -693,53 +680,64 @@ fun TranslationOverlayContent(
                 modifier = Modifier
                     .offset { IntOffset(safeX, safeY) }
                     .widthIn(min = 120.dp, max = targetWidthDp.coerceAtLeast(180.dp))
-                    .clickable { onSelectBlock(index) }
             )
         }
+    }
+}
 
-        // Compact floating dialogue navigator bar at bottom
-        Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 12.dp, vertical = 18.dp)
-                .testTag("overlay_navigator_bar"),
-            shape = RoundedCornerShape(28.dp),
-            color = Color(0xFF0F172A).copy(alpha = 0.94f),
-            border = BorderStroke(1.dp, Color(0xFF334155)),
-            shadowElevation = 10.dp
+@Composable
+fun TranslationNavigatorBarContent(
+    uiState: FloatingUiState,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onCopyActive: () -> Unit,
+    onSpeakActive: () -> Unit,
+    onToggleOriginal: () -> Unit,
+    onHideOverlays: () -> Unit
+) {
+    val blocks = uiState.currentResult?.blocks ?: return
+    if (blocks.isEmpty()) return
+
+    Surface(
+        modifier = Modifier
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .testTag("overlay_navigator_bar"),
+        shape = RoundedCornerShape(28.dp),
+        color = Color(0xFF0F172A).copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, Color(0xFF334155)),
+        shadowElevation = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onPrevious) {
-                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous", tint = Color.White)
-                }
-                Text(
-                    text = "${uiState.selectedBlockIndex + 1}/${blocks.size}",
-                    color = Color(0xFF5EEAD4),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous", tint = Color.White)
+            }
+            Text(
+                text = "${uiState.selectedBlockIndex + 1}/${blocks.size}",
+                color = Color(0xFF5EEAD4),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            IconButton(onClick = onNext) {
+                Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next", tint = Color.White)
+            }
+            IconButton(onClick = onSpeakActive) {
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak Urdu", tint = Color.White)
+            }
+            IconButton(onClick = onCopyActive) {
+                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Urdu", tint = Color.White)
+            }
+            IconButton(onClick = onToggleOriginal) {
+                Icon(
+                    imageVector = if (uiState.showOriginalOverlay) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                    contentDescription = "Toggle Original",
+                    tint = Color(0xFFF59E0B)
                 )
-                IconButton(onClick = onNext) {
-                    Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next", tint = Color.White)
-                }
-                IconButton(onClick = onSpeakActive) {
-                    Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Speak Urdu", tint = Color.White)
-                }
-                IconButton(onClick = onCopyActive) {
-                    Icon(Icons.Filled.ContentCopy, contentDescription = "Copy Urdu", tint = Color.White)
-                }
-                IconButton(onClick = onToggleOriginal) {
-                    Icon(
-                        imageVector = if (uiState.showOriginalOverlay) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                        contentDescription = "Toggle Original",
-                        tint = Color(0xFFF59E0B)
-                    )
-                }
-                IconButton(onClick = onHideOverlays) {
-                    Icon(Icons.Filled.Close, contentDescription = "Hide Overlays", tint = Color(0xFFF87171))
-                }
+            }
+            IconButton(onClick = onHideOverlays) {
+                Icon(Icons.Filled.Close, contentDescription = "Hide Overlays", tint = Color(0xFFF87171))
             }
         }
     }

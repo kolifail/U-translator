@@ -127,7 +127,11 @@ fun UTranslateRoot(
                 putExtra(FloatingTranslatorService.EXTRA_RESULT_CODE, res.resultCode)
                 putExtra(FloatingTranslatorService.EXTRA_RESULT_DATA, res.data)
             }
-            context.startService(serviceIntent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
         }
         viewModel.refreshSystemStatus()
     }
@@ -163,6 +167,16 @@ fun UTranslateRoot(
 
     fun handleStartFloating() {
         val started = viewModel.toggleFloatingService()
+        if (!started) {
+            scope.launch {
+                snackbarHostState.showSnackbar("Enable 'Display over other apps' first.")
+            }
+            navigateTopLevel(PermissionsRoute)
+        }
+    }
+
+    fun handleStartFloatingAction(action: String) {
+        val started = viewModel.startFloatingWithAction(action)
         if (!started) {
             scope.launch {
                 snackbarHostState.showSnackbar("Enable 'Display over other apps' first.")
@@ -248,6 +262,7 @@ fun UTranslateRoot(
                                 isOnline = isOnline,
                                 recentHistory = recentHistory,
                                 onToggleFloatingService = ::handleStartFloating,
+                                onStartFloatingMode = ::handleStartFloatingAction,
                                 onOpenWorkspaceImage = { navController.navigate(WorkspaceRoute(initialTab = 0)) },
                                 onOpenWorkspaceManual = { navController.navigate(WorkspaceRoute(initialTab = 1)) },
                                 onOpenHistory = { navigateTopLevel(HistoryRoute) },

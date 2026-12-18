@@ -83,6 +83,7 @@ fun DashboardScreen(
     isOnline: Boolean,
     recentHistory: List<TranslationHistoryEntity>,
     onToggleFloatingService: () -> Unit,
+    onStartFloatingMode: (String) -> Unit,
     onOpenWorkspaceImage: () -> Unit,
     onOpenWorkspaceManual: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -299,16 +300,16 @@ fun DashboardScreen(
             Spacer(modifier = Modifier.height(8.dp))
             val shortcuts = listOf(
                 ShortcutItem(TranslationMode.FULL_SCREEN.shortLabel, "Whole screen Urdu overlay", Icons.Filled.Fullscreen) {
-                    if (!floatingState.isServiceRunning) onToggleFloatingService() else onOpenPermissions()
+                    onStartFloatingMode(com.example.floating.FloatingTranslatorService.ACTION_TRIGGER_FULL_SCREEN)
                 },
                 ShortcutItem(TranslationMode.QUICK.shortLabel, "Fast single-tap scan", Icons.Filled.Bolt) {
-                    onToggleFloatingService()
+                    onStartFloatingMode(com.example.floating.FloatingTranslatorService.ACTION_TRIGGER_QUICK)
                 },
                 ShortcutItem(TranslationMode.SELECT_AREA.shortLabel, "Crop box over bubbles", Icons.Filled.CropFree) {
-                    onToggleFloatingService()
+                    onStartFloatingMode(com.example.floating.FloatingTranslatorService.ACTION_TRIGGER_SELECT_AREA)
                 },
                 ShortcutItem(TranslationMode.AUTO.shortLabel, "Timed interval scanning", Icons.Filled.Autorenew) {
-                    onToggleFloatingService()
+                    onStartFloatingMode(com.example.floating.FloatingTranslatorService.ACTION_TRIGGER_AUTO)
                 },
                 ShortcutItem("Manga / WEBTOON", if (prefs.mangaManhwaMode) "Active" else "Tap to enable", Icons.AutoMirrored.Filled.MenuBook) {
                     onToggleMangaMode(!prefs.mangaManhwaMode)

@@ -283,7 +283,7 @@ private fun ImageTranslatorPane(
                 // Visual Overlay Preview over Original Image (Non-destructive!)
                 item {
                     val bmp = imageState.bitmap
-                    val aspect = (bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)).coerceIn(0.35f, 2.2f)
+                    val aspect = (bmp.width.toFloat() / bmp.height.toFloat().coerceAtLeast(1f)).coerceIn(0.15f, 2.5f)
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -434,7 +434,7 @@ private fun ManualTranslatorPane(
     onStopSpeech: () -> Unit
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
-    var chosenLang by rememberSaveable { mutableStateOf(prefs.sourceLanguage) }
+    var chosenLang by rememberSaveable(prefs.sourceLanguage) { mutableStateOf(prefs.sourceLanguage) }
     val urduFont = urduFontFamily(prefs.urduFontStyle)
 
     LazyColumn(
