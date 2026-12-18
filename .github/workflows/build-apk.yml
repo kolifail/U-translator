@@ -1,0 +1,67 @@
+name: Build U-Translate APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare debug keystore
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Grant gradlew execute permission
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ComicAndControllerUnitTest" --tests "com.example.ExampleUnitTest"
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Rename APK for direct download
+        run: cp app/build/outputs/apk/debug/app-debug.apk U-Translate-debug.apk
+
+      - name: Upload APK workflow artifact (zipped by GitHub)
+        uses: actions/upload-artifact@v4
+        with:
+          name: U-Translate-debug-apk
+          path: U-Translate-debug.apk
+
+      - name: Publish GitHub Release with direct APK download (no zip)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" U-Translate-debug.apk \
+            --title "U-Translate APK (Build #${{ github.run_number }})" \
+            --notes "Direct installable Android APK for U-Translate (no ZIP extraction needed). Built from ${{ github.sha }}."
