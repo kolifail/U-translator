@@ -1,0 +1,6 @@
+{
+  "name": "U-Translate",
+  "description": "Universal Floating Screen Translator for Android with Urdu output, multi-script OCR, MediaProjection capture, and Manga/Manhwa/WEBTOON panel mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
