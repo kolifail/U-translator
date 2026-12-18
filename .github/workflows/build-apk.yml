@@ -22,11 +22,17 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_MANAGER="${ANDROID_HOME:-$ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          fi
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Prepare debug keystore
         run: |
@@ -39,29 +45,26 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Grant gradlew execute permission
-        run: chmod +x gradlew
-
       - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --tests "com.example.ComicAndControllerUnitTest" --tests "com.example.ExampleUnitTest"
+        run: gradle :app:testDebugUnitTest --tests "com.example.ComicAndControllerUnitTest" --tests "com.example.ExampleUnitTest" --no-daemon
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug
+        run: gradle :app:assembleDebug --no-daemon
 
-      - name: Rename APK for direct download
+      - name: Prepare APK file
         run: cp app/build/outputs/apk/debug/app-debug.apk U-Translate-debug.apk
 
-      - name: Upload APK workflow artifact (zipped by GitHub)
+      - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: U-Translate-debug-apk
           path: U-Translate-debug.apk
 
-      - name: Publish GitHub Release with direct APK download (no zip)
+      - name: Publish GitHub Release with direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="build-${{ github.run_number }}"
           gh release create "$TAG" U-Translate-debug.apk \
             --title "U-Translate APK (Build #${{ github.run_number }})" \
-            --notes "Direct installable Android APK for U-Translate (no ZIP extraction needed). Built from ${{ github.sha }}."
+            --notes "Direct installable Android APK for U-Translate (no ZIP needed). Commit: ${{ github.sha }}"
